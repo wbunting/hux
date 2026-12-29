@@ -101,6 +101,64 @@ the selected policy to subsequent providers. Pending prompts still need an answe
 changing the policy affects future permission requests. These policies cannot make
 a provider read-only if it offers neither a native restriction nor permission requests.
 
+## Multiple signed-in accounts
+
+`providers` is a patch, not an inventory. OpenCode is just the example in
+`hux init`. Hux already defines **agy, claude, codex, gemini, opencode, pi**.
+Run `hux providers` to see enabled names and binary availability (not login status).
+A new name needs both a driver and a command. Use one stable name per account:
+[examples/accounts.lua](examples/accounts.lua) is a standalone `~/.config/hux/init.lua`
+return table with two Claude and two Codex profiles. Merge its fields into your
+existing table; keep other overrides. Paths in `env` are literal, not shell-expanded.
+
+**Sign in yourself** with current, unmodified CLIs. Start in a clean shell without
+API key, gateway or cloud overrides. On Unix, for example:
+
+```sh
+root="$HOME/.hux-accounts"
+(umask 077; mkdir -p "$root/claude-work" "$root/claude-lab" "$root/codex-work" "$root/codex-lab")
+CLAUDE_CONFIG_DIR="$root/claude-work" claude auth login
+CLAUDE_CONFIG_DIR="$root/claude-work" claude auth status
+CODEX_HOME="$root/codex-work" codex login
+CODEX_HOME="$root/codex-work" codex login status
+# Repeat with -lab instead of -work. Verify each identity in the CLI (/status).
+```
+
+* [Claude Code](https://code.claude.com/docs/en/authentication#log-in-with-multiple-accounts)
+  separates claude.ai logins, settings and history by directory. Current macOS
+  Keychain entries are directory-specific; Linux, Windows and macOS fallback use
+  files. **Keyless Console profiles are separate from this mechanism.** Check
+  settings, credential helpers and federation before relying on a directory.
+* [Codex](https://developers.openai.com/codex/auth/) uses its home for state and
+  configuration. For explicit file isolation, if permitted, set
+  `cli_auth_credentials_store = "file"` at the top level of each home's `config.toml`
+  **before** login. This puts sensitive plaintext `auth.json` there; protect it
+  with private permissions/ACLs. Keyring/auto depend on OS, backend and version;
+  don't assume separation. Respect managed settings. A Codex configuration
+  profile (`--profile`) isn't a separate login.
+* Never put tokens in Lua, commands or logs. Hux sets env per child, not globally.
+  Explicit Claude directories suppress inherited Anthropic API/auth tokens,
+  Claude OAuth token, named profile, federation rule and Bedrock/Vertex/Foundry
+  switches; explicit Codex homes suppress inherited OpenAI and Codex API keys.
+  Explicit provider env wins. This is **not a sandbox**: other settings, tools,
+  project overrides and filesystem access still apply. Hux displays the alias,
+  not a verified account. Never repoint it or change its login to another user;
+  assign a new alias and start a new session instead.
+
+Select `hux --provider claude_lab` or `/handoff codex_lab`. Handoff starts a fresh
+native session but shares transcript context; use a new Hux session for privacy.
+The example pins `claude_work`; only `--provider auto` or `/handoff auto` uses its
+ranking. To rank the same model twice, use two distinct aliases with the same
+`model`. Only rank accounts permitted to receive the same data. Review separate
+autotitle and presenter targets too. Other CLIs can use the same alias pattern
+with their documented home selector and driver; prefer pinned selection as the
+special protections below only activate for these two directory variables.
+
+Use your own authorized accounts only. Follow [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance),
+[OpenAI's terms](https://openai.com/policies/terms-of-use/) and organization rules.
+Don't pool subscriptions, proxy credentials, evade limits or bypass access controls.
+Native sign-in isn't permission to offer subscription access to other users.
+
 ## Ranked provider/model failover
 
 Set a ranking in `~/.config/hux/config.toml` (or replace the whole list in `.hux.toml`):
@@ -117,9 +175,18 @@ ranking = [
 
 You can also keep a pinned default and select `--provider auto`, `/handoff auto`, or the **Auto (ranked)** ACP provider mode. A named provider never falls back. Each entry uses its own `model`, then `[providers.NAME].model`, then that CLI’s default; `--model` and `[defaults].model` do not override the ranking. The same provider can appear with different models or effort levels. For Pi and ACP providers exposing `thought_level` (such as Antigravity), add `effort = "medium"` or `effort = "high"` to an entry. Hux checks that the provider accepted the setting before sending the prompt.
 
-Auto skips candidates that fail to start and continues an interrupted request on a blocking quota, recognized availability error, or disconnected process. The replacement gets the original request and a bounded transcript of recent conversation, partial output, and reported tool activity. This is a context handoff, **not a rollback**: work already performed remains in the workspace. Only list providers you trust with this context. An informational limit warning, cancellation, refusal, or ordinary request error does not advance the chain.
+**Account-safe ranking:** if any ranked provider explicitly sets `CLAUDE_CONFIG_DIR`
+or `CODEX_HOME`, the whole chain only skips missing executables or startup
+timeouts and retries settled error turns with an exact outage message
+(`overloaded`, `service unavailable`, `503 Service Unavailable`, `502 Bad Gateway`,
+`504 Gateway Timeout`, ignoring case) before reported activity. No automatic
+replay after tool calls, approvals, partial output, ambiguous disconnects,
+quota/auth errors or failed background wakes. Check effects before manually
+retrying: Hux only knows what the CLI reports.
 
-The selected candidate stays active across turns. A turn never loops back to a failed candidate; exhaustion ends the turn with an error. A new request after exhaustion, or reloading a saved auto session, starts from the top. Reload uses Hux’s saved transcript, not another CLI’s native session ID. Auto supports declarative Pi resources; portable TypeScript extension sidecars require a pinned provider.
+For other rankings, Auto skips candidates that fail to start and continues an interrupted request on a blocking quota, recognized availability error, or disconnected process. The replacement gets the original request and a bounded transcript of recent conversation, partial output, and reported tool activity. This is a context handoff, **not a rollback**: work already performed remains in the workspace. Only list providers you trust with this context. An informational limit warning, cancellation, refusal, or ordinary request error does not advance the chain.
+
+The selected candidate stays active across turns. A turn never loops back to a failed candidate; exhaustion ends the turn with an error. A new request after exhaustion, or reloading a saved auto session, starts from the top. Reload first tries the matching alias and model’s native session; fresh children receive transcript context, never another alias’s native ID. Auto supports declarative Pi resources; portable TypeScript extension sidecars require a pinned provider.
 
 ## Herdr Integration
 

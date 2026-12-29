@@ -59,20 +59,18 @@ impl Cursor {
 }
 
 struct Active {
-    child: RwLock<Option<Child>>,
-    entry: RwLock<Option<Entry>>,
+    // Snapshot the native session and its routing identity under one lock.
+    child: RwLock<Option<(Child, Entry)>>,
     changes: watch::Sender<u64>,
     forwarder: std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 impl Active {
     fn replace(&self, child: Option<(Child, Entry)>) {
-        let (child, entry) = child.unzip();
-        *self.entry.write().unwrap() = entry;
         let mut task = self.forwarder.lock().unwrap();
         if let Some(old) = task.take() {
             old.abort();
         }
-        let changes = child.as_ref().and_then(|c| c.config_option_changes());
+        let changes = child.as_ref().and_then(|(c, _)| c.config_option_changes());
         *self.child.write().unwrap() = child;
         self.changes.send_modify(|n| *n = n.wrapping_add(1));
         if let Some(mut rx) = changes {
@@ -190,6 +188,8 @@ fn append_tail(buf: &mut String, text: &str) {
 const PROVIDER_COOLDOWN_TTL: Duration = Duration::from_secs(180);
 
 struct Chain {
+    // A single profile anywhere makes every transition account-sensitive.
+    account_ranking: bool,
     config: Config,
     factory: Arc<dyn DriverFactory>,
     compat: PiCompatRegistry,
@@ -443,7 +443,9 @@ impl Chain {
     ) -> Result<std::result::Result<(Child, Events, Entry, String), String>> {
         let entry = &self.config.defaults.ranking[index];
         let cfg = self.config.provider(&entry.provider)?;
-        if !self.opts.ephemeral { hux_core::agents_md::warn_on_launch(&entry.provider, cfg); }
+        if !self.opts.ephemeral {
+            hux_core::agents_md::warn_on_launch(&entry.provider, cfg);
+        }
         let mut opts = self.opts.clone();
         opts.approval = *self.approval_mode.read().unwrap();
         opts.provider_name.clone_from(&entry.provider);
@@ -484,6 +486,12 @@ impl Chain {
             .await
             {
                 Ok(Ok((child, events))) => Ok((child, events, started, label)),
+                Ok(Err(CoreError::SpawnFailed { source, .. }))
+                    if self.account_ranking && source.kind() == std::io::ErrorKind::NotFound =>
+                {
+                    Err(format!("{label}: executable not found"))
+                }
+                Ok(Err(err)) if self.account_ranking => return Err(err),
                 Ok(Err(err)) => Err(format!("{label}: {err}")),
                 Err(_) => Err(format!("{label}: startup timed out")),
             },
@@ -513,7 +521,7 @@ impl AutoSession {
         let revision = self.local_approval_revision.load(Ordering::Relaxed);
         let staged = active
             .as_ref()
-            .map(|child| (child.clone(), child.clone().prepare_approval_write(mode)))
+            .map(|(child, _)| (child.clone(), child.clone().prepare_approval_write(mode)))
             .ok_or_else(|| error("no active provider"));
         (revision, staged)
     }
@@ -529,7 +537,7 @@ impl AutoSession {
         let active = self.active.child.read().unwrap();
         if !active
             .as_ref()
-            .is_some_and(|current| Arc::ptr_eq(&child, current))
+            .is_some_and(|(current, _)| Arc::ptr_eq(&child, current))
         {
             return Err(error("ranked approval target changed"));
         }
@@ -545,7 +553,8 @@ impl AutoSession {
             .child
             .read()
             .unwrap()
-            .clone()
+            .as_ref()
+            .map(|(child, _)| child.clone())
             .ok_or_else(|| error("no active provider"))
     }
 }
@@ -561,9 +570,9 @@ impl DriverSession for AutoSession {
         "auto"
     }
     fn native_session_id(&self) -> Option<String> {
-        let entry = self.active.entry.read().unwrap().clone()?;
-        let native = self.child().ok()?.native_session_id()?;
-        Some(Cursor::encode(&entry, &native))
+        let active = self.active.child.read().unwrap();
+        let (child, entry) = active.as_ref()?;
+        Some(Cursor::encode(entry, &child.native_session_id()?))
     }
     fn current_model(&self) -> Option<String> {
         self.child().ok().map(|c| {
@@ -639,7 +648,10 @@ impl DriverSession for AutoSession {
     }
     fn set_local_approval(&self, mode: ApprovalMode) -> bool {
         let child = self.active.child.read().unwrap();
-        if child.as_ref().is_some_and(|c| c.set_local_approval(mode)) {
+        if child
+            .as_ref()
+            .is_some_and(|(c, _)| c.set_local_approval(mode))
+        {
             let mut policy = self.approval_mode.write().unwrap();
             self.local_approval_revision.fetch_add(1, Ordering::Relaxed);
             *policy = mode;
@@ -669,8 +681,7 @@ impl DriverSession for AutoSession {
         Some(self.active.changes.subscribe())
     }
     async fn config_options(&self) -> Result<Vec<serde_json::Value>> {
-        let child = self.active.child.read().unwrap().clone();
-        let Some(child) = child else {
+        let Ok(child) = self.child() else {
             return Ok(Vec::new());
         };
         Ok(child
@@ -681,8 +692,7 @@ impl DriverSession for AutoSession {
             .collect())
     }
     async fn live_config_options(&self) -> Result<Vec<serde_json::Value>> {
-        let child = self.active.child.read().unwrap().clone();
-        let Some(child) = child else {
+        let Ok(child) = self.child() else {
             return Ok(Vec::new());
         };
         // Our change feed is relayed asynchronously, so callers can't see a
@@ -793,6 +803,11 @@ pub(crate) async fn start(
         .filter(|t| !t.trim().is_empty());
     let mut chain = Chain {
         approval_mode: approval_mode.clone(),
+        account_ranking: config.defaults.ranking.iter().any(|entry| {
+            config.provider(&entry.provider).is_ok_and(|cfg| {
+                cfg.env.contains_key("CLAUDE_CONFIG_DIR") || cfg.env.contains_key("CODEX_HOME")
+            })
+        }),
         config,
         factory,
         compat: compat.clone(),
@@ -809,7 +824,6 @@ pub(crate) async fn start(
     let initial = chain.open().await?;
     let active = Arc::new(Active {
         child: RwLock::new(None),
-        entry: RwLock::new(None),
         changes: watch::channel(0).0,
         forwarder: Default::default(),
     });
@@ -881,7 +895,7 @@ pub(crate) async fn start(
                             let _ = chain.tx.send(RuntimeEvent::BackgroundTurnCompleted { stop_reason, usage });
                         }
                         Some(evt) => {
-                            if let Some(failure) = failover_reason(&evt) {
+                            if !chain.account_ranking && let Some(failure) = failover_reason(&evt) {
                                 // Hold it back: a failed wake hands off rather than erroring.
                                 if let Some(earlier) = bg_failure.replace(failure) {
                                     let _ = chain.tx.send(RuntimeEvent::Error { message: earlier, fatal: false });
@@ -1098,6 +1112,8 @@ async fn run_turn(
         // never arbitrary assistant prose mentioning quota.
         let mut text_tail = String::new();
         let mut pre_events = std::collections::VecDeque::new();
+        let mut activity = false;
+        let mut outage = None;
         let send_result = {
             let send_fut = async {
                 if images.is_empty() {
@@ -1118,6 +1134,7 @@ async fn run_turn(
                     res = &mut send_fut => break res,
                     maybe_evt = events.recv(), if events_open => match maybe_evt {
                         Some(evt @ (RuntimeEvent::ApprovalRequested(_) | RuntimeEvent::UiDialogRequested(_))) => {
+                            activity = true;
                             let _ = chain.tx.send(evt);
                         }
                         Some(evt) => pre_events.push_back(evt),
@@ -1127,6 +1144,12 @@ async fn run_turn(
             }
         };
         let failure = match send_result {
+            Err(e) if chain.account_ranking => {
+                // Dispatch may have succeeded even if the acknowledgement was lost.
+                chain.clear_monitors();
+                retire(active, child).await?;
+                return Err(e);
+            }
             Err(e)
                 if chain.unproven_resume
                     || matches!(e, CoreError::ProcessExited { .. })
@@ -1141,13 +1164,29 @@ async fn run_turn(
                     None => events.recv().await,
                 };
                 let Some(event) = next_event else {
+                    if chain.account_ranking {
+                        chain.clear_monitors();
+                        retire(active, child).await?;
+                        return Err(error(format!(
+                            "{provider} disconnected; check tool effects before retrying"
+                        )));
+                    }
                     break "provider closed its event stream".into();
                 };
                 match &event {
                     RuntimeEvent::TurnCompleted { stop_reason, usage } => {
-                        if matches!(stop_reason, StopReason::EndTurn | StopReason::Error)
-                            && chain.config.provider(&provider)?.driver
-                                == hux_core::DriverKind::Acp
+                        if let Some(message) = outage.take() {
+                            if !activity && matches!(stop_reason, StopReason::Error) {
+                                break message;
+                            }
+                            let _ = chain.tx.send(RuntimeEvent::Error {
+                                message,
+                                fatal: false,
+                            });
+                        }
+                        if !chain.account_ranking
+                            && matches!(stop_reason, StopReason::EndTurn | StopReason::Error)
+                            && chain.config.provider(&provider)?.driver == hux_core::DriverKind::Acp
                             && let Some(banner) = antigravity_quota_banner(&text_tail)
                         {
                             break banner.to_owned();
@@ -1166,7 +1205,31 @@ async fn run_turn(
                     }
                     _ => (),
                 }
-                if let Some(failure) = failover_reason(&event) {
+                if chain.account_ranking {
+                    // Require a settled, unambiguous service outage. Never replay
+                    // partial work, a quota/auth rejection or an uncertain exit.
+                    match &event {
+                        RuntimeEvent::Error {
+                            message,
+                            fatal: false,
+                        } if !activity
+                            && outage.is_none()
+                            && matches!(
+                                message.trim().to_ascii_lowercase().as_str(),
+                                "overloaded"
+                                    | "service unavailable"
+                                    | "503 service unavailable"
+                                    | "502 bad gateway"
+                                    | "504 gateway timeout"
+                            ) =>
+                        {
+                            outage = Some(message.clone());
+                            continue;
+                        }
+                        RuntimeEvent::Usage(_) | RuntimeEvent::Notice { .. } => (),
+                        _ => activity = true,
+                    }
+                } else if let Some(failure) = failover_reason(&event) {
                     break failure;
                 }
                 if let RuntimeEvent::TextDelta { text } = &event {
@@ -1178,7 +1241,7 @@ async fn run_turn(
         };
         chain.clear_monitors();
         retire(active, child).await?;
-        if std::mem::take(&mut chain.unproven_resume) {
+        if std::mem::take(&mut chain.unproven_resume) && !chain.account_ranking {
             // The native session couldn't be reattached after all: start the
             // same ranked entry fresh and replay the conversation into it.
             chain.notice(format!("Auto could not resume {provider}: {failure}"));

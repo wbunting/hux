@@ -115,6 +115,25 @@ pub fn spawn_line_process(
 
     hux_core::herdr::scrub_herdr_env(&mut cmd);
 
+    // An inherited API key can silently take precedence over a directory's
+    // signed-in user. Remove overrides only on the child, before explicit env.
+    if env.contains_key("CLAUDE_CONFIG_DIR") {
+        for key in [
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_AUTH_TOKEN",
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "ANTHROPIC_PROFILE",
+            "ANTHROPIC_FEDERATION_RULE_ID",
+            "CLAUDE_CODE_USE_BEDROCK",
+            "CLAUDE_CODE_USE_VERTEX",
+            "CLAUDE_CODE_USE_FOUNDRY",
+        ] {
+            cmd.env_remove(key);
+        }
+    }
+    if env.contains_key("CODEX_HOME") {
+        cmd.env_remove("OPENAI_API_KEY").env_remove("CODEX_API_KEY");
+    }
     for (k, v) in env {
         cmd.env(k, v);
     }
@@ -264,7 +283,8 @@ mod tests {
             "sh",
             &[
                 "-c".to_owned(),
-                r#"echo 'Error: Model "ai-router:claude-opus-5-5" not found.' >&2; exit 1"#.to_owned(),
+                r#"echo 'Error: Model "ai-router:claude-opus-5-5" not found.' >&2; exit 1"#
+                    .to_owned(),
             ],
             Path::new("/tmp"),
             &BTreeMap::new(),

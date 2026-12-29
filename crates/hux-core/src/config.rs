@@ -1525,6 +1525,8 @@ hux.agent({{
     -- image_protocol = "auto", -- auto | kitty | iterm2 | none
     -- image_width_cells = 60,
   }},
+  -- Built in: agy, claude, codex, gemini, opencode, pi. See: hux providers
+  -- Only overrides and extra names go here; see examples/accounts.lua.
   -- providers = {{
   --   opencode = {{
   --     driver = "acp",

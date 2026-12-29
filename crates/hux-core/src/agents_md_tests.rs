@@ -10,7 +10,9 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let tmp = tempfile::tempdir().unwrap();
-        let home = tmp.path().to_owned();
+        // macOS temp paths can start at /var -> /private/var. Resolve only
+        // the fixture root; production sync must still reject symlink traversal.
+        let home = tmp.path().canonicalize().unwrap();
         let source = home.join("shared.md");
         fs::write(&source, "# Shared\nHello\n").unwrap();
         let config = Config {

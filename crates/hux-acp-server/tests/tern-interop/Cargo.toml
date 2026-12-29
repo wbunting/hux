@@ -1,0 +1,19 @@
+# Tern ⇄ hux ACP interop smoke test (not part of the hux workspace).
+#
+# Drives a real `hux acp` binary with the same request types Tern's chat
+# sends, and decodes every answer, notification and agent request with the
+# exact ACP schema crate and features Tern pins (see tern/Cargo.toml), so a
+# reply Tern would reject as "malformed" fails here. The wrapped provider is
+# `stub_agent.py`: offline, no credentials. Run it with `./run.sh`.
+[package]
+name = "tern-acp-interop"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+agent-client-protocol-schema = { version = "=1.13.0", default-features = false, features = ["unstable_session_fork", "unstable_plan_operations", "unstable_subagents"] }
+serde = "1"
+serde_json = "1"

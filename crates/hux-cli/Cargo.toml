@@ -1,0 +1,33 @@
+[package]
+name = "hux-cli"
+default-run = "hux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "hux"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+futures = { workspace = true }
+anyhow.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+hux-acp-server.workspace = true
+hux-core.workspace = true
+hux-drivers.workspace = true
+hux-pi-compat.workspace = true
+hux-tui.workspace = true
+
+[dev-dependencies]
+toml.workspace = true

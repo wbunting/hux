@@ -1,18 +1,20 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/loomd-core",
-    "crates/loomd-pi-compat",
-    "crates/loomd-drivers",
-    "crates/loomd-acp-server",
-    "crates/loomd-tui",
-    "crates/loomd-cli",
+    "crates/hux-core",
+    "crates/hux-pi-compat",
+    "crates/hux-drivers",
+    "crates/hux-acp-server",
+    "crates/hux-tui",
+    "crates/hux-cli",
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
-license = "GPL-3.0-or-later"
+license = "MIT"
+homepage = "https://usehux.dev"
+repository = "https://github.com/wbunting/hux"
 authors = ["Will Bunting"]
 description = "Unified Rust TUI, headless CLI, and ACP proxy wrapping native AI coding agent CLIs"
 
@@ -39,6 +41,8 @@ clap = { version = "4.5", features = ["derive", "env"] }
 crossterm = { version = "0.28", features = ["event-stream"] }
 dirs = "6.0"
 futures = "0.3"
+mlua = { git = "https://github.com/mlua-rs/mlua", rev = "a0ad453", features = ["lua54", "vendored", "serialize"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico", "pnm"] }
 ratatui = "0.29"
 rusqlite = { version = "0.34", features = ["bundled"] }
 serde = { version = "1.0", features = ["derive"] }
@@ -51,8 +55,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 uuid = { version = "1.16", features = ["v4", "serde"] }
 which = "7.0"
 
-loomd-core = { path = "crates/loomd-core" }
-loomd-pi-compat = { path = "crates/loomd-pi-compat" }
-loomd-drivers = { path = "crates/loomd-drivers" }
-loomd-acp-server = { path = "crates/loomd-acp-server" }
-loomd-tui = { path = "crates/loomd-tui" }
+hux-core = { path = "crates/hux-core" }
+hux-pi-compat = { path = "crates/hux-pi-compat" }
+hux-drivers = { path = "crates/hux-drivers" }
+hux-acp-server = { path = "crates/hux-acp-server" }
+hux-tui = { path = "crates/hux-tui" }

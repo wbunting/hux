@@ -1,0 +1,50 @@
+# Maintainer: Will Bunting
+pkgname=hux-git
+pkgver=0.2.0.r98.gb6920c4db2e0
+pkgrel=1
+pkgdesc='Rust TUI, headless CLI, and ACP proxy for native AI coding agents'
+arch=('x86_64' 'aarch64')
+url='https://github.com/wbunting/hux'
+license=('MIT')
+depends=('glibc' 'libgcc')
+makedepends=('cargo' 'git')
+provides=('hux')
+conflicts=('hux')
+source=("hux::git+${url}.git#branch=main")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$srcdir/hux"
+  local version count commit
+  version=$(awk -F '"' '
+    /^\[workspace\.package\]/ { workspace = 1; next }
+    /^\[/ { workspace = 0 }
+    workspace && /^version[[:space:]]*=/ { print $2; exit }
+  ' Cargo.toml)
+  [[ -n "$version" ]] || return 1
+  count=$(git rev-list --count HEAD) || return 1
+  commit=$(git rev-parse --short=12 HEAD) || return 1
+  printf '%s.r%s.g%s\n' "$version" "$count" "$commit"
+}
+
+prepare() {
+  cd "$srcdir/hux"
+  cargo fetch --locked
+}
+
+build() {
+  cd "$srcdir/hux"
+  CARGO_TARGET_DIR="$srcdir/target" cargo build --frozen --release -p hux-cli --bin hux
+}
+
+check() {
+  "$srcdir/target/release/hux" --version
+  "$srcdir/target/release/hux" init --toml --stdout >/dev/null
+}
+
+package() {
+  install -Dm755 "$srcdir/target/release/hux" "$pkgdir/usr/bin/hux"
+  install -Dm644 "$srcdir/hux/LICENSE" "$pkgdir/usr/share/licenses/hux-git/LICENSE"
+  install -Dm644 "$srcdir/hux/config.example.toml" \
+    "$pkgdir/usr/share/doc/hux/config.example.toml"
+}

@@ -1,0 +1,45 @@
+#!/bin/sh
+# Download the native Hux release without root or a Rust toolchain.
+set -eu
+main() {
+  case $(uname -m) in
+    arm64|aarch64) arch=aarch64 ;;
+    amd64|x86_64) arch=x86_64 ;;
+    *) echo 'Hux requires a 64-bit ARM or x86 processor.' >&2; exit 1 ;;
+  esac
+  case $(uname -s) in
+    Darwin) target=$arch-apple-darwin ;;
+    Linux) target=$arch-unknown-linux-musl ;;
+    *) echo 'Use the Windows installer or download a release from GitHub.' >&2; exit 1 ;;
+  esac
+  base=https://github.com/wbunting/hux/releases/latest/download
+  name=hux-$target.tar.gz
+  dest=${HUX_INSTALL_DIR:-"$HOME/.local/bin"}
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  trap 'exit 1' HUP INT TERM
+  for file in "$name" "$name.sha256"; do
+    curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 "$base/$file" -o "$tmp/$file"
+  done
+  expected=$(awk 'NR==1{print $1}' "$tmp/$name.sha256")
+  if command -v sha256sum >/dev/null; then
+    actual=$(sha256sum "$tmp/$name")
+  else
+    actual=$(shasum -a 256 "$tmp/$name")
+  fi
+  [ -n "$expected" ] && [ "${actual%% *}" = "$expected" ] || { echo 'Hux checksum mismatch.' >&2; exit 1; }
+  tar -xzf "$tmp/$name" -C "$tmp" hux
+  "$tmp/hux" --version
+  mkdir -p "$dest"
+  stage=$(mktemp "$dest/.hux.XXXXXXXX")
+  trap 'rm -rf "$tmp"; rm -f "$stage"' EXIT
+  cp "$tmp/hux" "$stage"
+  chmod 755 "$stage"
+  mv -f "$stage" "$dest/hux"
+  printf 'Installed %s/hux\n' "$dest"
+  case ":$PATH:" in
+    *":$dest:"*) ;;
+    *) printf 'Add %s to your PATH.\n' "$dest" ;;
+  esac
+}
+main

@@ -1,0 +1,18 @@
+pkgbase = hux-git
+	pkgdesc = Rust TUI, headless CLI, and ACP proxy for native AI coding agents
+	pkgver = 0.2.0.r98.gb6920c4db2e0
+	pkgrel = 1
+	url = https://github.com/wbunting/hux
+	arch = x86_64
+	arch = aarch64
+	license = MIT
+	makedepends = cargo
+	makedepends = git
+	depends = glibc
+	depends = libgcc
+	provides = hux
+	conflicts = hux
+	source = hux::git+https://github.com/wbunting/hux.git#branch=main
+	sha256sums = SKIP
+
+pkgname = hux-git

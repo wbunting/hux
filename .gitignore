@@ -3,4 +3,4 @@
 *.db
 *.db-wal
 *.db-shm
-.loomd.local.toml
+.hux.local.toml

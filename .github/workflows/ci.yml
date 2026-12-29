@@ -21,4 +21,4 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked --workspace
-      - run: cargo run --locked -p loomd-cli --bin loomd -- --version
+      - run: cargo run --locked -p hux-cli --bin hux -- --version

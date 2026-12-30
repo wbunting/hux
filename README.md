@@ -4,6 +4,12 @@
 
 Hux (formerly Loomd) runs Claude Code, Codex, Pi, Antigravity, Gemini CLI and OpenCode through their structured protocols. Keep your existing CLI sign-ins. Use one terminal interface, stream events to a script, or expose one ACP server to an editor.
 
+<p align="center">
+  <a href="https://usehux.dev/blog/announcing-hux/#film"><img src="assets/hux.gif" width="560" alt="Hux uses a design skill to review a dark-mode change with Claude Code, then hands the conversation to Codex to fix the CSS."></a>
+  <br>
+  <a href="https://usehux.dev/blog/announcing-hux/">Announcing Hux</a> · <a href="https://usehux.dev/blog/announcing-hux/#film">Watch with sound (20s)</a> · <a href="#install">Install</a>
+</p>
+
 ## Install
 
 macOS or Linux (x64 and ARM64):

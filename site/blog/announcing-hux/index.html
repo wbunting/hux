@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Announcing Hux</title>
+<meta name="description" content="Make your AI setup portable. Use the same design skill in Claude Code and Codex, and hand off a review without repeating yourself.">
+<link rel="canonical" href="https://usehux.dev/blog/announcing-hux/">
+<meta property="og:title" content="Announcing Hux">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://usehux.dev/blog/announcing-hux/">
+<meta property="og:description" content="Make your AI setup portable. Use the same design skill in Claude Code and Codex, and hand off a review without repeating yourself.">
+<meta property="og:image" content="https://usehux.dev/blog/announcing-hux/cover.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/blog/blog.css">
+</head>
+<body>
+<header><a href="/"><img src="/blog/logo.svg" alt="Hux home"></a>
+<nav><a href="/blog/">Blog</a><a href="https://github.com/wbunting/hux#readme">Docs ↗</a><a href="https://github.com/wbunting/hux">GitHub ↗</a></nav></header>
+<main>
+<article>
+<div class="meta"><a href="/blog/">← Blog</a><time datetime="2026-12-30">Dec 30, 2026</time></div>
+<h1>Announcing Hux</h1>
+<p class="lede">I want to try a new coding agent without spending the afternoon rebuilding my setup. That’s why I built Hux.</p>
+<figure id="film">
+  <video controls playsinline preload="none" poster="/blog/announcing-hux/cover.jpg" width="1440" height="1080" aria-label="Hux launch film: a dark-mode review and fix" aria-describedby="demo"><source src="/blog/announcing-hux/hux.mp4" type="video/mp4"><a href="/blog/announcing-hux/hux.mp4">Download the film</a></video>
+  <figcaption>00:20 · Restaged in Hux with scripted agent replies and a real CSS diff.</figcaption>
+</figure>
+<div class="prose">
+<p>Take a small rule like “use a design token instead of a hardcoded color.” It’s easy to type once. After you’ve collected a few dozen rules like that, they’re a pretty good description of how you work. Where should they live?</p>
+<p>My answer is a folder on your machine that you can put in version control and use with whichever agent you open today.</p>
+<p>Hux is an open-source terminal interface for Claude Code, Codex, Pi, Gemini CLI, Antigravity, and OpenCode. It talks to the CLIs you already use. You keep your existing sign-ins, and you get the same prompt, skill picker, and session controls across them.</p>
+<h2>One skill, two agents</h2>
+<p id="demo">In the film, I pick <code>design</code> from the skill menu and ask Claude Code to check a dark-mode diff. It spots <code>#111</code> in the navigation bar. I type <code>/handoff codex</code>, then just <code>Fix it.</code> Codex replaces the literal color with <code>var(--nav-bg)</code>.</p>
+<p>Two different things make that work. Hux discovers the skill on disk, so I can start a fresh session with either agent and call it by name. Handoff gives a new agent the conversation so far, so it knows what “it” means. The agents still have their own tools and permissions.</p>
+<h2>Try it in your own repo</h2>
+<p><a href="https://github.com/wbunting/hux#install">Install Hux</a> on macOS, Linux, or Windows. Sign in to your preferred agent’s CLI as usual. Then, from a project directory, run:</p>
+<pre><code>hux providers
+hux</code></pre>
+<p>Type <code>/skills</code> to see what Hux found. If you already have Pi skills, try one. Otherwise, save this as <code>~/.agents/skills/design/SKILL.md</code> and restart Hux:</p>
+<pre><code>---
+name: design
+description: Review UI changes for design token usage.
+---
+Flag hardcoded colors in the diff. Look for an existing CSS variable before suggesting a new one.</code></pre>
+<p>With a change in your working tree, ask:</p>
+<pre><code>/skill:design Check the dark mode diff.</code></pre>
+<p>Try the same command with another agent. If you want to compare how they approach the problem independently, use <code>/provider</code> for a fresh session. If you want to continue the review, use <code>/handoff</code>.</p>
+<h2>Beyond the terminal</h2>
+<p>The same Rust runtime powers <code>hux run</code> for scripts and <code>hux acp</code> for editors. Hux is <a href="https://github.com/wbunting/hux">on GitHub</a> under the MIT license.</p>
+<p>If you try it, I’d love to hear about the first part of your setup you still had to copy by hand. <a href="https://github.com/wbunting/hux/issues/new">Tell me what it was</a> and which agents you use.</p>
+</div></article>
+</main>
+<footer><a href="/">← Hux</a><span>Hux · MIT</span><a href="https://github.com/wbunting/hux#install">Install ↗</a></footer>
+</body>
+</html>

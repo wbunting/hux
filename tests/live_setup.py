@@ -49,11 +49,12 @@ with tempfile.TemporaryDirectory() as directory:
         path.write_text('#!/bin/sh\n' + script + '\n')
         path.chmod(0o700)
     exercise([], [(b'Needs sign-in', b'\r'), (b'auth login', b'y'), (b'Returned from', b'\t'),
-                  (b'Tool approval', b'j \t'), (b'Save & exit', b's')])
+                  (b'Standard', b'j jj '), (b'Conversational', b'\t'), (b'Save & exit', b's')])
     assert (root / 'logged').exists()
     saved = config.read_bytes()
+    assert tomllib.loads(saved.decode())['conversation']['enabled'] is True
     assert tomllib.loads(saved.decode())['defaults'] == {'provider': 'codex', 'approval': 'plan'}
-    exercise(['setup'], [(b'Signed in', b'\t'), (b'existing configuration', b'\x03')])
+    exercise(['setup'], [(b'Signed in', b'\t'), (b'Conversational', b'\x03')])
     assert config.read_bytes() == saved
     assert b'installed' in subprocess.check_output([HUX, 'providers'], env=env, cwd=root)
     print('PASS: first run, install cancellation, native login, refresh, defaults, config protection, noninteractive providers')

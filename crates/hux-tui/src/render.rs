@@ -1023,8 +1023,8 @@ fn logo_rows(text: Color) -> [Vec<Span<'static>>; 2] {
     let ink = Style::default().fg(text);
     let cursor = Style::default().fg(Color::Rgb(255, 89, 46));
     [
-        vec![Span::styled(" █▄ █ █ ▀▄▀ ", ink)],
-        vec![Span::styled(" █▀ ▀▀▀ ▄▀▄", ink), Span::styled("▄", cursor)],
+        vec![Span::styled(" █▄▄█ █  █ ▀▄▀ ", ink)],
+        vec![Span::styled(" █  █ █▄▄█ ▄▀▄", ink), Span::styled("▄", cursor)],
     ]
 }
 
@@ -1034,10 +1034,11 @@ fn build_startup_banner(state: &AppState, width: usize) -> Vec<Line<'static>> {
     let ver = env!("CARGO_PKG_VERSION");
     let [mut logo_top, mut logo_bottom] = logo_rows(t.text);
     logo_top.push(Span::styled(format!("  hux v{ver}"), Style::default().fg(t.dim)));
+    let mark_width: usize = logo_bottom.iter().map(Span::width).sum();
     logo_bottom.push(Span::styled(
         truncate_chars(
             "  escape interrupt · ctrl+c/ctrl+d clear/exit · / commands · ! bash · ctrl+o more",
-            width.saturating_sub(8),
+            width.saturating_sub(mark_width),
         ),
         Style::default().fg(t.muted),
     ));

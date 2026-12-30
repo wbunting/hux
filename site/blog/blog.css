@@ -25,6 +25,7 @@ figcaption{margin-top:12px}
 .prose p{margin:1.15em 0}
 .prose a{text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--hot)}
 code{font: .9em/1.65 Plex,monospace;color:var(--paper)}
+.prose :not(pre)>code{font-size:.875em;padding:.15em .35em;background:#191a18;border:1px solid var(--line);border-radius:6px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 pre{padding:16px 20px;border-left:2px solid var(--hot);background:#171816;white-space:pre-wrap;overflow-wrap:anywhere}
 .post{display:grid;grid-template-columns:46% 1fr;align-items:center;gap:5%;padding:30px 0;margin-top:55px;border-block:1px solid var(--line)}
 .post h2{margin:18px 0}.post p{font:18px/1.55 system-ui,sans-serif;color:#c9c9c2}.post strong{display:block;margin-top:24px;font-weight:400;color:var(--hot)}

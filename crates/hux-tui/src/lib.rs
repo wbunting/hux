@@ -7167,8 +7167,8 @@ mod pi_fidelity_tests {
             "12345678-abcd".to_owned(),
         );
         let ansi = render_state_to_ansi(&mut state, 100, 12);
-        assert!(ansi.contains("█▄ █ █ ▀▄▀"));
-        assert!(ansi.contains("█▀ ▀▀▀ ▄▀▄"));
+        assert!(ansi.contains("█▄▄█ █  █ ▀▄▀"));
+        assert!(ansi.contains("█  █ █▄▄█ ▄▀▄"));
         assert!(ansi.contains(&format!("hux v{}", env!("CARGO_PKG_VERSION"))));
         assert!(!ansi.contains("▀▀█"));
         assert!(!ansi.contains("█▀ █"));

@@ -211,6 +211,8 @@ struct Wizard {
     selected: usize,
     policy: usize,
     zen: bool,
+    conversational: bool,
+    presenter: String,
     fresh: bool,
     message: String,
 }
@@ -334,6 +336,14 @@ impl Wizard {
                         "Transcript",
                         if self.zen { "Centered" } else { "Full width" },
                     ),
+                    (
+                        "Chat mode",
+                        if self.conversational {
+                            "Conversational"
+                        } else {
+                            "Standard"
+                        },
+                    ),
                 ]
                 .iter()
                 .enumerate()
@@ -345,7 +355,8 @@ impl Wizard {
                     lines.push(match self.row {
                         0 => "Start with this agent and its configured model. Change with /model.",
                         1 => help,
-                        _ => "Centered limits line length on wide terminals. Full width uses all columns.",
+                        2 => "Centered limits line length on wide terminals. Full width uses all columns.",
+                        _ => "Standard shows full output. Conversational summarizes it (/details for full output).",
                     }.into());
                 } else {
                     lines.push(help.into());
@@ -353,6 +364,15 @@ impl Wizard {
                     lines.push(
                         "/handoff shares context with another agent. Use only trusted accounts."
                             .into(),
+                    );
+                }
+                if self.conversational {
+                    lines.push(
+                        Line::from(format!(
+                            "Experimental · shares context with presenter: {}",
+                            self.presenter
+                        ))
+                        .yellow(),
                     );
                 }
                 if id == "pi" {
@@ -409,8 +429,11 @@ impl Wizard {
 
 fn save(path: &Path, config: &Config) -> Result<()> {
     let content = format!(
-        "# Hux startup defaults. Run hux setup to check logins.\n[defaults]\nprovider = {:?}\napproval = \"{}\"\n\n[tui]\nzen_mode = {}\n",
-        config.defaults.provider, config.defaults.approval, config.tui.zen_mode
+        "# Hux startup defaults. Run hux setup to check logins.\n[defaults]\nprovider = {:?}\napproval = \"{}\"\n\n[tui]\nzen_mode = {}\n\n[conversation]\nenabled = {}\n",
+        config.defaults.provider,
+        config.defaults.approval,
+        config.tui.zen_mode,
+        config.conversation.enabled
     );
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -435,6 +458,8 @@ pub async fn run(config: &mut Config, fresh: bool) -> Result<bool> {
             .position(|(m, _)| *m == config.defaults.approval)
             .unwrap_or(0),
         zen: config.tui.zen_mode,
+        conversational: config.conversation.enabled,
+        presenter: config.conversation.presenter.clone(),
         fresh,
         message: String::new(),
     };
@@ -468,6 +493,7 @@ pub async fn run(config: &mut Config, fresh: bool) -> Result<bool> {
                 config.defaults.provider.clone_from(provider);
                 config.defaults.approval = POLICIES[wizard.policy].0;
                 config.tui.zen_mode = wizard.zen;
+                config.conversation.enabled = wizard.conversational;
                 if fresh {
                     ensure!(
                         !Config::has_global_config(),
@@ -548,7 +574,7 @@ impl Wizard {
             let rows = if self.page == Page::Agents {
                 AGENTS.len()
             } else {
-                3
+                4
             };
             if too_small {
                 if matches!(k.code, Esc | Char('q' | 'c')) {
@@ -609,7 +635,8 @@ impl Wizard {
                     match self.row {
                         0 => self.selected = cycle(self.selected, self.choices.len()),
                         1 => self.policy = cycle(self.policy, POLICIES.len()),
-                        _ => self.zen = !self.zen,
+                        2 => self.zen = !self.zen,
+                        _ => self.conversational = !self.conversational,
                     }
                 }
                 _ => (),

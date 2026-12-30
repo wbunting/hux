@@ -1,3 +1,5 @@
+mod setup;
+
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -71,6 +73,9 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
+    /// Check local agent CLIs and choose startup defaults interactively.
+    Setup,
+
     /// Run a non-interactive headless prompt against any configured provider.
     #[command(alias = "exec")]
     Run(RunArgs),
@@ -252,7 +257,7 @@ enum HerdrAction {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
-    init_tracing(cli.verbose, cli.command.is_none());
+    init_tracing(cli.verbose, matches!(cli.command, None | Some(Commands::Setup)));
 
     let cwd_explicit = cli.cwd.is_some();
     let cwd = match cli.cwd {
@@ -260,11 +265,20 @@ async fn main() -> Result<()> {
         None => std::env::current_dir().context("failed to determine current directory")?,
     };
 
-    let config = Config::load(cli.config.as_deref(), Some(&cwd))?;
+    let mut config = Config::load(cli.config.as_deref(), Some(&cwd))?;
+    let first_launch = std::env::args_os().len() == 1
+        && setup::interactive()
+        && !config.store_path().exists();
+    if first_launch || matches!(cli.command, Some(Commands::Setup)) {
+        let fresh = setup::unconfigured(cli.config.as_deref(), &cwd);
+        if (!first_launch || fresh) && !setup::run(&mut config, fresh).await? {
+            return Ok(());
+        }
+    }
     let factory: Arc<dyn DriverFactory> = Arc::new(DefaultDriverFactory::default());
 
     match cli.command {
-        None => {
+        None | Some(Commands::Setup) => {
             let (provider, target_model, thinking_level) = match cli.provider {
                 Some(raw) => {
                     let parsed = config.parse_provider_target(&raw)?;
@@ -390,7 +404,7 @@ async fn main() -> Result<()> {
                     "PROVIDER", "DRIVER", "STATUS"
                 );
                 for item in list {
-                    let status = if item.installed { "ready" } else { "missing" };
+                    let status = if item.installed { "installed" } else { "missing" };
                     let marker = if item.name == config.defaults.provider {
                         "*"
                     } else {

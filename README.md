@@ -20,6 +20,14 @@ irm https://usehux.dev/install.ps1 | iex
 
 Or [download a prebuilt archive](https://github.com/wbunting/hux/releases). Sign in to a supported agent CLI and run `hux`. The Unix installer puts the binary in `~/.local/bin` by default. Windows uses `%LOCALAPPDATA%\Hux\bin`. Linux uses static musl builds by default; GNU builds are also available. The Herdr socket and instruction sync integrations require Unix.
 
+## First run
+
+Run `hux` in your project. A bare interactive launch with no existing config or session database opens setup. Run `hux setup` to revisit it. Explicit launches, scripts, and resumed sessions skip the wizard.
+
+1. **Agents** — ↑/↓ selects a CLI. Enter previews an install or login command; **Y** runs it in your home directory. Hux checks Claude Code and Codex sign-in with their native status commands. For Pi, Gemini CLI, OpenCode and Antigravity, “Installed” means the binary was found, not that login works. Manage custom profiles in their own CLIs. Press **R** to recheck or **Tab** to continue with an installed agent.
+2. **Defaults** — choose the agent, [tool approval](#tool-approval--auto-approve) and transcript width with ←/→. Hux uses the agent's configured model; use `/model` in chat to change it. Tab reviews your choices, Esc goes back.
+3. **Review** — Enter saves a new `config.toml` and starts chat, or **S** saves and exits. If a global, legacy, explicit or project configuration exists, choices apply only to this launch. Esc from Agents exits without writing settings; completed installations and sign-ins remain.
+
 ## Build from source
 
 Install Rust stable, a C compiler and at least one supported agent CLI. Sign in to the agent separately. From this checkout:

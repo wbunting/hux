@@ -938,6 +938,18 @@ impl Config {
         }
     }
 
+    /// Include migration sources: creating a new global file would mask them.
+    #[must_use]
+    pub fn has_global_config() -> bool {
+        Self::default_config_path().exists() || Self::default_lua_config_path().exists()
+            || Self::prior_config_paths().iter().any(|p| p.is_file())
+    }
+
+    fn prior_config_paths() -> [PathBuf; 2] {
+        let root = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
+        [root.join("loomd/config.toml"), root.join("keel/init.lua")]
+    }
+
     /// Load configuration layering:
     /// 1. Built-in defaults
     /// 2. Explicit `--config` (`*.lua` or TOML), OR legacy `~/.config/hux/config.toml`
@@ -952,8 +964,7 @@ impl Config {
             let legacy_toml = Self::default_config_path();
             let lua = Self::default_lua_config_path();
             if !legacy_toml.exists() && !lua.exists() {
-                let root = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
-                for prior in [root.join("loomd/config.toml"), root.join("keel/init.lua")] {
+                for prior in Self::prior_config_paths() {
                     if prior.is_file() { config.merge_any_file(&prior)?; }
                 }
             }

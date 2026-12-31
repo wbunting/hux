@@ -16,10 +16,17 @@ use tokio::sync::{Mutex, RwLock, mpsc, oneshot};
 
 use crate::process::{StderrTail, shutdown_child, spawn_line_process};
 
+mod questions;
+use questions::Questions;
+
 const MAX_MODEL_LIST_PAGES: usize = 20;
 
-type CodexPendingMap =
-    Arc<Mutex<Option<HashMap<u64, oneshot::Sender<std::result::Result<Value, String>>>>>>;
+struct PendingRpc {
+    method: String,
+    reply: oneshot::Sender<std::result::Result<Value, String>>,
+}
+
+type CodexPendingMap = Arc<Mutex<Option<HashMap<u64, PendingRpc>>>>;
 
 /// Native `OpenAI` Codex CLI `app-server` stdio JSON-RPC driver.
 #[derive(Debug, Default)]
@@ -29,7 +36,9 @@ pub struct CodexSession {
     provider_name: String,
     approval_mode: Arc<RwLock<ApprovalMode>>,
     policy_override: RwLock<Option<ApprovalMode>>,
-    thread_id: RwLock<Option<String>>,
+    thread_id: Arc<RwLock<Option<String>>>,
+    questions: Arc<Mutex<Questions>>,
+    dialog_events: mpsc::WeakUnboundedSender<RuntimeEvent>,
     active_turn_id: Arc<RwLock<Option<String>>>,
     current_model: RwLock<Option<String>>,
     thinking_level: RwLock<Option<ThinkingLevel>>,
@@ -60,7 +69,13 @@ impl CodexSession {
                 drop(table);
                 return Err(self.process_exited("stdout closed").await);
             };
-            pending.insert(id, tx);
+            pending.insert(
+                id,
+                PendingRpc {
+                    method: method.to_owned(),
+                    reply: tx,
+                },
+            );
         }
 
         let payload = json!({
@@ -128,6 +143,10 @@ impl ProviderDriver for CodexDriver {
             Arc::new(Mutex::new(HashMap::new()));
         let active_turn_id = Arc::new(RwLock::new(None));
 
+        let questions = Arc::new(Mutex::new(Questions::default()));
+        let reader_questions = Arc::clone(&questions);
+        let thread_id = Arc::new(RwLock::new(None::<String>));
+        let reader_thread = Arc::clone(&thread_id);
         let reader_rpc = Arc::clone(&pending_rpc);
         let reader_approvals = Arc::clone(&pending_approvals);
         let reader_turn = Arc::clone(&active_turn_id);
@@ -138,6 +157,7 @@ impl ProviderDriver for CodexDriver {
 
         tokio::spawn(async move {
             let mut lines = spawned.stdout.lines();
+            let mut progress = TurnProgress::default();
             while let Ok(Some(line)) = lines.next_line().await {
                 let trimmed = line.trim();
                 if trimmed.is_empty() || !trimmed.starts_with('{') {
@@ -152,7 +172,7 @@ impl ProviderDriver for CodexDriver {
 
                 if has_id && !has_method {
                     if let Some(id) = msg.get("id").and_then(Value::as_u64)
-                        && let Some(tx) = reader_rpc
+                        && let Some(request) = reader_rpc
                             .lock()
                             .await
                             .as_mut()
@@ -164,9 +184,25 @@ impl ProviderDriver for CodexDriver {
                                 .and_then(Value::as_str)
                                 .unwrap_or("Codex RPC error")
                                 .to_owned();
-                            let _ = tx.send(Err(err_msg));
+                            let _ = request.reply.send(Err(err_msg));
                         } else {
-                            let _ = tx.send(Ok(msg.get("result").cloned().unwrap_or(Value::Null)));
+                            // Publish ids in wire order. A fast completion can arrive before
+                            // the caller awaiting the start response is scheduled again.
+                            let result = &msg["result"];
+                            match request.method.as_str() {
+                                "turn/start" => {
+                                    *reader_turn.write().await =
+                                        result["turn"]["id"].as_str().map(str::to_owned);
+                                }
+                                "thread/start" | "thread/resume" => {
+                                    *reader_thread.write().await = result["thread"]["id"]
+                                        .as_str()
+                                        .or_else(|| result["threadId"].as_str())
+                                        .map(str::to_owned);
+                                }
+                                _ => {}
+                            }
+                            let _ = request.reply.send(Ok(result.clone()));
                         }
                     }
                     continue;
@@ -176,6 +212,22 @@ impl ProviderDriver for CodexDriver {
                     let params = msg.get("params").cloned().unwrap_or(Value::Null);
                     if has_id {
                         let rpc_id = msg.get("id").cloned().unwrap_or(Value::Null);
+                        if method == "item/tool/requestUserInput" {
+                            if let Some(source) = params["threadId"].as_str()
+                                && reader_thread.read().await.as_deref() != Some(source)
+                            {
+                                let _ = reader_stdin
+                                    .send(json!({"id":rpc_id,"result":{"answers":{}}}).to_string());
+                                continue;
+                            }
+                            reader_questions.lock().await.push(
+                                rpc_id,
+                                &params,
+                                &reader_events,
+                                &reader_stdin,
+                            );
+                            continue;
+                        }
                         handle_codex_server_request(
                             *reader_approval.read().await,
                             rpc_id,
@@ -187,8 +239,31 @@ impl ProviderDriver for CodexDriver {
                         )
                         .await;
                     } else {
-                        handle_codex_notification(method, &params, &reader_turn, &reader_events)
-                            .await;
+                        // A single app-server also sends native subagent events.
+                        // Their text, usage and completion do not belong to the root turn.
+                        if let Some(source) = params["threadId"].as_str()
+                            && reader_thread.read().await.as_deref() != Some(source)
+                        {
+                            continue;
+                        }
+                        if method == "turn/completed" {
+                            if let (Some(id), Some(active)) = (
+                                params["turn"]["id"].as_str(),
+                                reader_turn.read().await.as_deref(),
+                            ) && id != active
+                            {
+                                continue;
+                            }
+                            reader_questions.lock().await.clear();
+                        }
+                        handle_codex_notification(
+                            method,
+                            &params,
+                            &reader_turn,
+                            &reader_events,
+                            &mut progress,
+                        )
+                        .await;
                     }
                 }
             }
@@ -201,7 +276,9 @@ impl ProviderDriver for CodexDriver {
             provider_name: opts.provider_name.clone(),
             approval_mode,
             policy_override: RwLock::new(None),
-            thread_id: RwLock::new(None),
+            thread_id,
+            questions,
+            dialog_events: events_tx.downgrade(),
             active_turn_id,
             current_model: RwLock::new(opts.model.clone()),
             thinking_level: RwLock::new(
@@ -274,7 +351,6 @@ impl ProviderDriver for CodexDriver {
                 message: format!("codex thread/start missing thread.id: {thread_result}"),
             })?
             .to_owned();
-        *session.thread_id.write().await = Some(tid.clone());
 
         let (detected_model, detected_provider) = extract_codex_thread_model_info(&thread_result);
         if let Some(model) = detected_model {
@@ -369,10 +445,7 @@ impl DriverSession for CodexSession {
             obj.insert("effort".to_owned(), Value::String(effort.to_owned()));
         }
 
-        let res = self.rpc_call("turn/start", params).await?;
-        if let Some(turn_id) = res.pointer("/turn/id").and_then(Value::as_str) {
-            *self.active_turn_id.write().await = Some(turn_id.to_owned());
-        }
+        self.rpc_call("turn/start", params).await?;
         Ok(())
     }
 
@@ -387,6 +460,28 @@ impl DriverSession for CodexSession {
                     json!({ "threadId": tid, "turnId": turn_id }),
                 )
                 .await;
+        }
+        Ok(())
+    }
+
+    async fn respond_ui_dialog(
+        &self,
+        id: &str,
+        response: hux_core::UiDialogResponse,
+    ) -> Result<()> {
+        let Some(events) = self.dialog_events.upgrade() else {
+            return Err(self.process_exited("stdout closed").await);
+        };
+        if !self
+            .questions
+            .lock()
+            .await
+            .answer(id, response, &events, &self.stdin_tx)
+        {
+            return Err(CoreError::Protocol {
+                provider: self.provider_name.clone(),
+                message: "Stale Codex question".into(),
+            });
         }
         Ok(())
     }
@@ -637,13 +732,78 @@ async fn handle_codex_server_request(
     }));
 }
 
+#[derive(Default)]
+struct TurnProgress {
+    error: Option<String>,
+    plan: Option<(String, String)>,
+}
+
+fn emit_plan(
+    tx: &mpsc::UnboundedSender<RuntimeEvent>,
+    id: &str,
+    text: &str,
+    status: ToolCallStatus,
+) {
+    let _ = tx.send(RuntimeEvent::ToolCall {
+        id: id.to_owned(),
+        title: "Plan".into(),
+        kind: Some("plan".into()),
+        status,
+        input: None,
+        output: Some(text.to_owned()),
+        images: vec![],
+    });
+}
+
 async fn handle_codex_notification(
     method: &str,
     params: &Value,
     active_turn_id: &Arc<RwLock<Option<String>>>,
     events_tx: &mpsc::UnboundedSender<RuntimeEvent>,
+    progress: &mut TurnProgress,
 ) {
     match method {
+        "error" => {
+            let message = params["error"]["message"]
+                .as_str()
+                .unwrap_or("Codex error")
+                .to_owned();
+            if params["willRetry"] == true {
+                let _ = events_tx.send(RuntimeEvent::Notice {
+                    level: "warning".into(),
+                    message: format!("Codex retrying: {message}"),
+                });
+            } else if progress.error.as_ref() != Some(&message) {
+                progress.error = Some(message.clone());
+                let _ = events_tx.send(RuntimeEvent::Error {
+                    message,
+                    fatal: false,
+                });
+            }
+        }
+        "turn/plan/updated" => {
+            let Some(turn) = params["turnId"].as_str() else {
+                return;
+            };
+            let mut lines = Vec::new();
+            if let Some(explanation) = params["explanation"].as_str() {
+                lines.push(explanation.to_owned());
+            }
+            for entry in params["plan"].as_array().into_iter().flatten() {
+                let mark = match entry["status"].as_str() {
+                    Some("completed") => "✓",
+                    Some("inProgress") => "→",
+                    _ => "○",
+                };
+                if let Some(step) = entry["step"].as_str() {
+                    lines.push(format!("{mark} {step}"));
+                }
+            }
+            let id = format!("codex-plan-{turn}");
+            let text = lines.join("\n");
+            emit_plan(events_tx, &id, &text, ToolCallStatus::InProgress);
+            progress.plan = Some((id, text));
+        }
         "item/agentMessage/delta" => {
             if let Some(delta) = params.get("delta").and_then(Value::as_str)
                 && !delta.is_empty()
@@ -751,12 +911,26 @@ async fn handle_codex_notification(
             if let Some(err) = params
                 .pointer("/turn/error/message")
                 .and_then(Value::as_str)
+                .filter(|err| progress.error.as_deref() != Some(*err))
             {
                 let _ = events_tx.send(RuntimeEvent::Error {
                     message: err.to_owned(),
                     fatal: false,
                 });
             }
+            if let Some((id, text)) = progress.plan.take() {
+                emit_plan(
+                    events_tx,
+                    &id,
+                    &text,
+                    if status == "completed" {
+                        ToolCallStatus::Completed
+                    } else {
+                        ToolCallStatus::Failed
+                    },
+                );
+            }
+            progress.error = None;
             let stop_reason = match status {
                 "interrupted" => StopReason::Cancelled,
                 "failed" => StopReason::Error,
@@ -1042,6 +1216,7 @@ for line in sys.stdin:
             &json!({"threadId": "t-1", "threadName": "Refactor auth middleware"}),
             &active_turn,
             &tx,
+            &mut Default::default(),
         )
         .await;
         match rx.recv().await {

@@ -189,7 +189,8 @@ impl ProviderDriver for ClaudeDriver {
 
         tokio::spawn(async move {
             let mut lines = spawned.stdout.lines();
-            let mut saw_streamed_text = false;
+            let mut streamed = HashMap::<u64, String>::new();
+            let mut retrying = false;
             let mut monitors = HashMap::new();
 
             while let Ok(Some(line)) = lines.next_line().await {
@@ -206,6 +207,13 @@ impl ProviderDriver for ClaudeDriver {
                 }
 
                 let msg_type = msg.get("type").and_then(Value::as_str).unwrap_or_default();
+                if retrying && matches!(msg_type, "stream_event" | "assistant" | "result") {
+                    retrying = false;
+                    let _ = reader_events.send(RuntimeEvent::UiStatus {
+                        key: "claude-retry".into(),
+                        text: None,
+                    });
+                }
                 match msg_type {
                     "system" => {
                         let subtype = msg.get("subtype").and_then(Value::as_str);
@@ -215,7 +223,33 @@ impl ProviderDriver for ClaudeDriver {
                                 text: active.then(|| "◉ Monitoring".into()),
                             });
                         }
-                        if subtype == Some("init") {
+                        if subtype == Some("api_retry") {
+                            retrying = true;
+                            let _ = reader_events.send(RuntimeEvent::UiStatus {
+                                key: "claude-retry".into(),
+                                text: Some(format!(
+                                    "Claude retry {}/{}",
+                                    msg["attempt"], msg["max_retries"]
+                                )),
+                            });
+                        } else if matches!(
+                            subtype,
+                            Some("model_refusal_fallback" | "model_refusal_no_fallback")
+                        ) {
+                            let message = msg["api_refusal_explanation"]
+                                .as_str()
+                                .filter(|s| !s.trim().is_empty())
+                                .or_else(|| msg["content"].as_str())
+                                .unwrap_or(if subtype == Some("model_refusal_fallback") {
+                                    "Claude switched models after a refusal."
+                                } else {
+                                    "Claude refused the request; no fallback available."
+                                });
+                            let _ = reader_events.send(RuntimeEvent::Notice {
+                                level: "warning".into(),
+                                message: message.to_owned(),
+                            });
+                        } else if subtype == Some("init") {
                             let model = msg.get("model").and_then(Value::as_str).map(str::to_owned);
                             if model.is_some() {
                                 *reader_model.write().await = model.clone();
@@ -253,6 +287,9 @@ impl ProviderDriver for ClaudeDriver {
                         }
                     }
                     "stream_event" => {
+                        if msg["event"]["type"] == "message_start" {
+                            streamed.clear();
+                        }
                         if let Some(evt) = msg.get("event")
                             && evt.get("type").and_then(Value::as_str)
                                 == Some("content_block_delta")
@@ -263,7 +300,10 @@ impl ProviderDriver for ClaudeDriver {
                                     if let Some(text) = delta.get("text").and_then(Value::as_str)
                                         && !text.is_empty()
                                     {
-                                        saw_streamed_text = true;
+                                        streamed
+                                            .entry(evt["index"].as_u64().unwrap_or(0))
+                                            .or_default()
+                                            .push_str(text);
                                         let _ = reader_events.send(RuntimeEvent::TextDelta {
                                             text: text.to_owned(),
                                         });
@@ -287,12 +327,12 @@ impl ProviderDriver for ClaudeDriver {
                         if let Some(blocks) =
                             msg.pointer("/message/content").and_then(Value::as_array)
                         {
-                            for block in blocks {
+                            for (index, block) in blocks.iter().enumerate() {
                                 match block.get("type").and_then(Value::as_str) {
-                                    Some("text") if !saw_streamed_text => {
-                                        if let Some(text) =
-                                            block.get("text").and_then(Value::as_str)
-                                            && !text.is_empty()
+                                    Some("text") => {
+                                        if let Some(text) = block["text"].as_str().map(|s| {
+                                            snapshot_suffix(&mut streamed, index as u64, s)
+                                        }) && !text.is_empty()
                                         {
                                             let _ = reader_events.send(RuntimeEvent::TextDelta {
                                                 text: text.to_owned(),
@@ -422,7 +462,7 @@ impl ProviderDriver for ClaudeDriver {
                         }
                     }
                     "result" => {
-                        saw_streamed_text = false;
+                        streamed.clear();
                         let is_error = msg
                             .get("is_error")
                             .and_then(Value::as_bool)
@@ -459,18 +499,39 @@ impl ProviderDriver for ClaudeDriver {
                         if let Some(ref stats) = usage {
                             let _ = reader_events.send(RuntimeEvent::Usage(stats.clone()));
                         }
-                        if is_error {
-                            let err_msg = msg
-                                .get("result")
-                                .and_then(Value::as_str)
-                                .unwrap_or("Claude returned an error result")
-                                .to_owned();
+                        let errors = msg["errors"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(Value::as_str)
+                            .filter(|s| !s.trim().is_empty())
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        let interrupted = matches!(
+                            msg["terminal_reason"].as_str(),
+                            Some("aborted_tools" | "aborted_streaming")
+                        ) || (is_error
+                            && ["interrupted by user", "request was aborted"]
+                                .iter()
+                                .any(|s| errors.to_ascii_lowercase().contains(s)));
+                        if is_error && !interrupted {
+                            let err_msg = if errors.is_empty() {
+                                msg["result"]
+                                    .as_str()
+                                    .filter(|s| !s.trim().is_empty())
+                                    .unwrap_or("Claude returned an error result")
+                                    .to_owned()
+                            } else {
+                                errors
+                            };
                             let _ = reader_events.send(RuntimeEvent::Error {
                                 message: err_msg,
                                 fatal: false,
                             });
                         }
-                        let stop = if is_error {
+                        let stop = if interrupted {
+                            StopReason::Cancelled
+                        } else if is_error {
                             StopReason::Error
                         } else {
                             StopReason::EndTurn
@@ -746,6 +807,22 @@ fn update_monitors(monitors: &mut HashMap<String, bool>, msg: &Value) -> Option<
     }
     let active = monitors.values().any(|running| *running);
     (active != was_active).then_some(active)
+}
+
+// Snapshots may contain the whole message or just the last block (index 0).
+fn snapshot_suffix<'a>(streamed: &mut HashMap<u64, String>, index: u64, text: &'a str) -> &'a str {
+    let key = if streamed
+        .get(&index)
+        .is_some_and(|prefix| text.starts_with(prefix))
+    {
+        index
+    } else if let Some((&key, _)) = streamed.iter().find(|(_, prefix)| text == prefix.as_str()) {
+        key
+    } else {
+        return text;
+    };
+    let prefix = streamed.remove(&key).unwrap();
+    &text[prefix.len()..]
 }
 
 fn claude_effort_for_thinking(level: ThinkingLevel) -> Option<&'static str> {

@@ -373,11 +373,18 @@ impl ProviderDriver for ClaudeDriver {
                                 .and_then(Value::as_str)
                                 .map(str::to_owned);
                             let resets_at = info.get("resetsAt").and_then(Value::as_i64);
+                            let overage_allowed = matches!(
+                                info.get("overageStatus").and_then(Value::as_str),
+                                Some("allowed" | "allowed_warning")
+                            ) || info["isUsingOverage"] == true
+                                || info["overageInUse"] == true;
                             let message = info
                                 .get("overageDisabledReason")
+                                .filter(|_| status == "rejected" && !overage_allowed)
                                 .and_then(Value::as_str)
                                 .map(str::to_owned);
                             let _ = reader_events.send(RuntimeEvent::RateLimit(RateLimitInfo {
+                                overage_allowed,
                                 status,
                                 limit_type,
                                 resets_at,

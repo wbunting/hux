@@ -141,12 +141,7 @@ fn failover_reason(event: &RuntimeEvent) -> Option<String> {
         RuntimeEvent::Error { message, fatal } if *fatal || unavailable(message) => {
             Some(message.clone())
         }
-        RuntimeEvent::RateLimit(info)
-            if matches!(
-                info.status.to_ascii_lowercase().as_str(),
-                "rejected" | "blocked" | "exceeded" | "exhausted" | "rate_limited"
-            ) =>
-        {
+        RuntimeEvent::RateLimit(info) if hux_core::herdr::is_blocking_rate_limit(info) => {
             Some(format!("rate limit: {}", info.status))
         }
         _ => None,

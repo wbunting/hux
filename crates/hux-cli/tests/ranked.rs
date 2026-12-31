@@ -28,6 +28,8 @@ read -r prompt || exit 1
 . ./handshake.sh
 printf '%s\n' '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"partial finding"}}}'
 printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"call-42","name":"Write","input":{"path":"note.md"}}]}}'
+printf '%s\n' '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","rateLimitType":"seven_day","overageDisabledReason":"out_of_credits"}}'
+printf '%s\n' '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","overageStatus":"allowed"}}'
 printf '%s\n' '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning"}}'
 printf '%s\n' '{"type":"result","is_error":true,"result":"Individual quota reached"}'
 "#).unwrap();
@@ -121,6 +123,10 @@ fn ranked_processes_complete_one_turn_after_missing_binary_and_mid_turn_quota() 
             .iter()
             .any(|e| e["type"] == "rate_limit" && e["status"] == "allowed_warning")
     );
+    assert!(events.iter().any(|e| e["type"] == "rate_limit"
+        && e["status"] == "allowed" && e.get("message").is_none()));
+    assert!(events.iter().any(|e| e["type"] == "rate_limit"
+        && e["status"] == "rejected" && e["overage_allowed"] == true));
     let request: Value =
         serde_json::from_slice(&fs::read(project.0.join("received.json")).unwrap()).unwrap();
     let handoff = request["message"]["content"].as_str().unwrap();

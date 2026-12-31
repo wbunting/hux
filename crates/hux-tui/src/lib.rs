@@ -2573,16 +2573,8 @@ fn handle_runtime_event(
             state.telemetry.record(&usage_stats);
         }
         RuntimeEvent::RateLimit(rl) => {
-            state.push_notice(
-                format!(
-                    "Rate limit [{}]: {} {}",
-                    rl.limit_type.as_deref().unwrap_or("quota"),
-                    rl.status,
-                    rl.message.as_deref().unwrap_or("")
-                ),
-                NoticeLevel::Warning,
-            );
             if is_blocking_rate_limit(&rl) {
+                state.push_notice(format_rate_limit_message(&rl), NoticeLevel::Warning);
                 runtime.turn_blocked_by_error = true;
                 state.rate_limit_blocked = true;
                 let herdr_msg = format_rate_limit_message(&rl);
@@ -6823,21 +6815,32 @@ mod herdr_tui_tests {
             driver_kind: Some(DriverKind::ClaudeStreamJson),
         };
 
+        let before = state.items.len();
+        for (status, overage_allowed) in [
+            ("allowed", false),
+            ("allowed_warning", false),
+            ("rejected", true),
+        ] {
+            handle_runtime_event(
+                RuntimeEvent::RateLimit(RateLimitInfo {
+                    overage_allowed,
+                    status: status.to_owned(),
+                    limit_type: Some("seven_day".to_owned()),
+                    resets_at: None,
+                    message: Some("out_of_credits".to_owned()),
+                }),
+                DialogOrigin::Driver,
+                &mut state,
+                &mut runtime,
+                &store,
+                &rec.id,
+            );
+            assert_eq!(state.items.len(), before);
+            assert!(!state.rate_limit_blocked);
+        }
         handle_runtime_event(
             RuntimeEvent::RateLimit(RateLimitInfo {
-                status: "allowed_warning".to_owned(),
-                limit_type: Some("five_hour".to_owned()),
-                resets_at: None,
-                message: None,
-            }),
-            DialogOrigin::Driver,
-            &mut state,
-            &mut runtime,
-            &store,
-            &rec.id,
-        );
-        handle_runtime_event(
-            RuntimeEvent::RateLimit(RateLimitInfo {
+                overage_allowed: false,
                 status: "rejected".to_owned(),
                 limit_type: Some("five_hour".to_owned()),
                 resets_at: None,
@@ -6849,6 +6852,8 @@ mod herdr_tui_tests {
             &store,
             &rec.id,
         );
+        assert_eq!(state.items.len(), before + 1);
+        assert!(state.rate_limit_blocked);
         handle_runtime_event(
             RuntimeEvent::Error {
                 message: "ACP process exited during turn".to_owned(),

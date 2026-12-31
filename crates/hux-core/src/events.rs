@@ -86,6 +86,9 @@ pub struct UsageStats {
 /// Rate-limit / quota status surfaced by subscription-backed CLIs.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RateLimitInfo {
+    /// A rejected subscription window can still run on paid overage.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub overage_allowed: bool,
     pub status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit_type: Option<String>,

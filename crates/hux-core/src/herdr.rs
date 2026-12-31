@@ -476,7 +476,11 @@ pub fn scrub_herdr_env(cmd: &mut tokio::process::Command) {
 #[must_use]
 pub fn is_blocking_rate_limit(info: &RateLimitInfo) -> bool {
     let normalized = info.status.trim().to_ascii_lowercase();
-    !matches!(normalized.as_str(), "allowed" | "allowed_warning" | "ok")
+    !info.overage_allowed
+        && matches!(
+            normalized.as_str(),
+            "rejected" | "blocked" | "exceeded" | "exhausted" | "rate_limited"
+        )
 }
 
 /// Returns `true` when an error message clearly indicates a rate-limit or quota rejection.
@@ -870,18 +874,21 @@ mod tests {
     #[test]
     fn rate_limit_classification_ignores_allowed_statuses() {
         assert!(!is_blocking_rate_limit(&RateLimitInfo {
+            overage_allowed: false,
             status: "allowed".to_owned(),
             limit_type: None,
             resets_at: None,
             message: None,
         }));
         assert!(!is_blocking_rate_limit(&RateLimitInfo {
+            overage_allowed: false,
             status: "allowed_warning".to_owned(),
             limit_type: Some("five_hour".to_owned()),
             resets_at: None,
             message: None,
         }));
         assert!(is_blocking_rate_limit(&RateLimitInfo {
+            overage_allowed: false,
             status: "rejected".to_owned(),
             limit_type: Some("five_hour".to_owned()),
             resets_at: None,

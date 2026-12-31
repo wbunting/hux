@@ -1537,6 +1537,9 @@ impl ServerState {
                     let _ = driver.respond_approval(&req.request_id, decision).await;
                 }
                 RuntimeEvent::RateLimit(rl) => {
+                    if !hux_core::herdr::is_blocking_rate_limit(&rl) {
+                        continue;
+                    }
                     let notice = format!(
                         "Rate limit ({}): {}",
                         rl.limit_type.as_deref().unwrap_or("quota"),

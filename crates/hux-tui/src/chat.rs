@@ -425,7 +425,9 @@ fn build_meta(state: &AppState, image_prompts: bool) -> ChatMeta {
     let t = &state.telemetry;
     ChatMeta {
         status: ChatStatus {
-            activity: state.shown_conversation().and_then(|c| c.activity_label()).map(str::to_owned),
+            activity: state.status_badges.get("claude-retry").cloned().or_else(|| {
+                state.shown_conversation().and_then(|c| c.activity_label()).map(str::to_owned)
+            }),
             phase,
             streaming: state.streaming,
             running_bash: state.running_bash,

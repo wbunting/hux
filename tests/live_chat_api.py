@@ -168,7 +168,7 @@ def main():
     print(f"\n{sum(c for c, _ in checks)}/{len(checks)} checks passed")
 
 
-def run(root):
+def run(root, *, driver="acp", command=None, scenario=None):
     home, work = os.path.join(root, "h"), os.path.join(root, "w")
     for d in (home, work, os.path.join(root, "cfg", "hux"), os.path.join(root, "data"),
               os.path.join(root, "state"), os.path.join(root, "cache"), os.path.join(root, "run")):
@@ -182,8 +182,8 @@ approval = "ask"
 enabled = false
 
 [providers.fake]
-driver = "acp"
-command = ["python3", "{AGENT}"]
+driver = "{driver}"
+command = {json.dumps(command or ['python3', AGENT])}
 env = {{ FAKE_ACP_LOG = "{os.path.join(root, 'acp.log')}" }}
 
 [providers.fake2]
@@ -211,7 +211,11 @@ env = {{ FAKE_ACP_MODELS = "alt-1,alt-2" }}
     tui = Hux(env, work)
     inbox = os.path.join(root, "run", f"agent-{PANE}.sock")
     try:
-        exercise(tui, herdr, inbox, env, work, os.path.join(root, "acp.log"))
+        if scenario:
+            wait_for(herdr.session, 20, "inbox registration")
+            scenario(inbox, work)
+        else:
+            exercise(tui, herdr, inbox, env, work, os.path.join(root, "acp.log"))
     finally:
         tui.stop()
 

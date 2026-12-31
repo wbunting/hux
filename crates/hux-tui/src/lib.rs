@@ -2708,6 +2708,11 @@ fn handle_runtime_event(
         RuntimeEvent::BackgroundTurnCompleted { .. } if state.streaming => {}
         RuntimeEvent::BackgroundTurnCompleted { stop_reason, usage }
         | RuntimeEvent::TurnCompleted { stop_reason, usage } => {
+            if state.pending_dialog.as_ref().is_some_and(|d| {
+                matches!(d.origin, DialogOrigin::Driver) && d.request.request_id.starts_with("codex-question-")
+            }) {
+                state.pending_dialog = None;
+            }
             flush_monitor_clear(state, &runtime.herdr);
             state.background_turn = false;
             state.streaming = false;

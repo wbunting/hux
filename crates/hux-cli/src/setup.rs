@@ -36,7 +36,7 @@ struct Agent {
     hint: &'static str,
 }
 
-const AGENTS: [Agent; 6] = [
+const AGENTS: [Agent; 7] = [
     Agent {
         id: "claude",
         label: "Claude Code",
@@ -72,6 +72,17 @@ const AGENTS: [Agent; 6] = [
         install: "npm install -g @google/gemini-cli",
         login: &[],
         hint: "Choose /auth inside Gemini, then /quit to return here.",
+    },
+    Agent {
+        id: "grok",
+        label: "Grok Build",
+        install: if cfg!(windows) {
+            "irm https://grok.com/product/build/install.ps1 | iex"
+        } else {
+            "curl -fsSL https://grok.com/product/build/install.sh | bash"
+        },
+        login: &["login"],
+        hint: "Sign in with your Grok account.",
     },
     Agent {
         id: "opencode",

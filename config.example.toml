@@ -69,6 +69,11 @@ driver = "acp"
 command = ["gemini", "--acp"]
 description = "Google Gemini CLI via Agent Client Protocol"
 
+[providers.grok]
+driver = "acp"
+command = ["grok", "agent", "stdio"]
+description = "Grok Build via Agent Client Protocol"
+
 [providers.opencode]
 driver = "acp"
 command = ["opencode", "acp"]

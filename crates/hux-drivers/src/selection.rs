@@ -174,5 +174,7 @@ mod tests {
         let context = opts.system_context.unwrap();
         assert!(context.starts_with("prior\n\n"));
         assert!(context.contains("keel html --preview"));
+        assert!(context.contains("```email-draft"));
+        assert!(context.contains("message-draft"));
     }
 }

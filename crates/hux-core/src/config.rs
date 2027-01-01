@@ -691,6 +691,17 @@ impl Default for Config {
             },
         );
         providers.insert(
+            "grok".to_owned(),
+            ProviderConfig {
+                driver: DriverKind::Acp,
+                command: vec!["grok".to_owned(), "agent".to_owned(), "stdio".to_owned()],
+                env: BTreeMap::new(),
+                model: None,
+                description: Some("Grok Build via ACP".to_owned()),
+                enabled: Some(true),
+            },
+        );
+        providers.insert(
             "opencode".to_owned(),
             ProviderConfig {
                 driver: DriverKind::Acp,
@@ -1536,7 +1547,7 @@ hux.agent({{
     -- image_protocol = "auto", -- auto | kitty | iterm2 | none
     -- image_width_cells = 60,
   }},
-  -- Built in: agy, claude, codex, gemini, opencode, pi. See: hux providers
+  -- Built in: agy, claude, codex, gemini, grok, opencode, pi. See: hux providers
   -- Only overrides and extra names go here; see examples/accounts.lua.
   -- providers = {{
   --   opencode = {{
@@ -1587,14 +1598,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_config_is_valid_and_has_all_six_providers() {
+    fn default_config_is_valid_and_has_all_builtin_providers() {
         let cfg = Config::default();
         cfg.validate().expect("default config should validate");
         assert_eq!(ApprovalMode::default(), ApprovalMode::Ask);
         assert_eq!(cfg.defaults.approval, ApprovalMode::Ask);
         assert!(cfg.tui.zen_mode);
         assert_eq!(cfg.tui.zen_width, 100);
-        for name in ["agy", "gemini", "opencode", "pi", "claude", "codex"] {
+        for name in ["agy", "gemini", "grok", "opencode", "pi", "claude", "codex"] {
             assert!(cfg.provider(name).is_ok(), "missing provider {name}");
         }
     }

@@ -462,6 +462,7 @@ impl Manager {
             "opencode" => dir("XDG_CONFIG_HOME", home.join(".config"))?.join("opencode/AGENTS.md"),
             "gemini" => dir("GEMINI_CLI_HOME", home)?.join(".gemini/GEMINI.md"),
             "agy" => home.join(".gemini/GEMINI.md"),
+            "grok" => dir("GROK_HOME", home.join(".grok"))?.join("AGENTS.md"),
             _ => return Ok(None),
         }))
     }

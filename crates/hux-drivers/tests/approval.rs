@@ -195,7 +195,8 @@ for line in sys.stdin:
 
 const DEPENDENT_OPTIONS: &str = r#"import json,sys
 model='A';preset='default';effort='low';policy='ask';mode=sys.argv[1] if len(sys.argv)>1 else 'compatible'
-def options():return [{'id':'engine','category':'model','currentValue':model,'options':[{'value':v,'name':v} for v in ['A','B']]},{'id':'preset','currentValue':preset,'options':[{'value':v} for v in ['default','dependent','refuse']]},{'id':'thought_level','currentValue':effort,'options':[{'value':v} for v in ['low','high']]},{'id':'approval','currentValue':policy,'options':[{'value':v} for v in ['ask','auto-edit','yolo','plan']]}]
+effort_id='reasoning_effort' if mode=='compatible' else 'thought_level'
+def options():return [{'id':'engine','category':'model','currentValue':model,'options':[{'value':v,'name':v} for v in ['A','B']]},{'id':'preset','currentValue':preset,'options':[{'value':v} for v in ['default','dependent','refuse']]},{'id':effort_id,'category':'thought_level','currentValue':effort,'options':[{'value':v} for v in ['low','high']]},{'id':'approval','currentValue':policy,'options':[{'value':v} for v in ['ask','auto-edit','yolo','plan']]}]
 def emit(m):print(json.dumps(m),flush=True)
 for line in sys.stdin:
     m=json.loads(line);method=m.get('method');p=m.get('params',{});res={}
@@ -206,7 +207,7 @@ for line in sys.stdin:
         elif p['configId']=='approval':
             policy=p['value']
             if policy=='plan':model='B'
-        elif p['configId']=='thought_level':effort=p['value'];model='B'
+        elif p['configId']==effort_id:effort=p['value'];model='B'
         elif p['configId']=='engine' and preset!='refuse':
             model=p['value']
             if mode=='incompatible':effort='low'

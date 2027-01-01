@@ -2,7 +2,7 @@
 
 **Different agents. Same terminal.** [usehux.dev](https://usehux.dev)
 
-Hux (formerly Loomd) runs Claude Code, Codex, Pi, Antigravity, Gemini CLI and OpenCode through their structured protocols. Keep your existing CLI sign-ins. Use one terminal interface, stream events to a script, or expose one ACP server to an editor.
+Hux (formerly Loomd) runs Claude Code, Codex, Pi, Antigravity, Gemini CLI, Grok Build and OpenCode through their structured protocols. Keep your existing CLI sign-ins. Use one terminal interface, stream events to a script, or expose one ACP server to an editor.
 
 <p align="center">
   <a href="https://usehux.dev/blog/announcing-hux/#film"><img src="assets/hux.gif" width="560" alt="Hux uses a design skill to review a dark-mode change with Claude Code, then hands the conversation to Codex to fix the CSS."></a>
@@ -30,7 +30,7 @@ Or [download a prebuilt archive](https://github.com/wbunting/hux/releases). Sign
 
 Run `hux` in your project. A bare interactive launch with no existing config or session database opens setup. Run `hux setup` to revisit it. Explicit launches, scripts, and resumed sessions skip the wizard.
 
-1. **Agents** — ↑/↓ selects a CLI. Enter previews an install or login command; **Y** runs it in your home directory. Hux checks Claude Code and Codex sign-in with their native status commands. For Pi, Gemini CLI, OpenCode and Antigravity, “Installed” means the binary was found, not that login works. Manage custom profiles in their own CLIs. Press **R** to recheck or **Tab** to continue with an installed agent.
+1. **Agents** — ↑/↓ selects a CLI. Enter previews an install or login command; **Y** runs it in your home directory. Hux checks Claude Code and Codex sign-in with their native status commands. For Pi, Gemini CLI, Grok Build, OpenCode and Antigravity, “Installed” means the binary was found, not that login works. Manage custom profiles in their own CLIs. Press **R** to recheck or **Tab** to continue with an installed agent.
 2. **Defaults** — choose the agent, [tool approval](#tool-approval--auto-approve) transcript width, and chat mode with ←/→. **Standard** is the default. **Conversational** (experimental) shares context with a separate presenter for shorter replies. Check the displayed presenter is available and trusted; set `[conversation].presenter` in TOML to change it. Use `/details` for the full record. Hux uses the agent's configured model; use `/model` in chat to change it. Tab reviews your choices, Esc goes back.
 3. **Review** — Enter saves a new `config.toml` and starts chat, or **S** saves and exits. If a global, legacy, explicit or project configuration exists, choices apply only to this launch. Esc from Agents exits without writing settings; completed installations and sign-ins remain.
 
@@ -42,6 +42,8 @@ Install Rust stable, a C compiler and at least one supported agent CLI. Sign in 
 cargo install --locked --path crates/hux-cli --bin hux
 hux providers
 hux --provider claude --approval ask
+grok login                         # once, for Grok Build
+hux --provider grok --approval ask
 hux run --provider codex --approval ask --format stream-json -p 'Review the diff'
 hux acp --approval ask
 ```
@@ -57,7 +59,7 @@ Hux installs only `hux`. Update shell aliases and resume commands, rename `LOOMD
 - `crates/hux-core` — Lua (`~/.config/hux/init.lua`) and TOML configuration (`~/.config/hux/config.toml` + `.hux.toml`), canonical `RuntimeEvent` schema, `ProviderDriver` / `DriverSession` traits, SQLite `SessionStore`, cross-provider `/handoff` synthesis, and native Herdr Unix-socket pane reporting (`herdr`).
 - `crates/hux-pi-compat` — Four-tier Pi compatibility layer: pure-Rust discovery of `~/.pi/agent/` packages, Agent Skills (`SKILL.md`), Markdown prompt templates (`prompts/*.md`), and JSON themes (`themes/*.json`); static `.ts`/`.js` extension classifier (`portable` / `partial` / `pi-only` / `disabled`); optional Node/Bun sidecar host for portable TypeScript Pi extensions; and a local stdio MCP proxy (`hux mcp-bridge`) exposing `pi.registerTool(...)` to non-Pi harnesses.
 - `crates/hux-drivers` — Four native protocol drivers:
-  - `acp`: Agent Client Protocol JSON-RPC 2.0 (`agy acp`, `gemini --acp`, `opencode acp`, `hux acp`, …)
+  - `acp`: Agent Client Protocol JSON-RPC 2.0 (`agy acp`, `gemini --acp`, `grok agent stdio`, `opencode acp`, `hux acp`, …)
   - `pi-rpc`: Pi JSONL RPC (`pi --mode rpc`)
   - `claude-stream-json`: Claude Code bidirectional `stream-json` + control approvals
   - `codex-app-server`: Codex CLI `app-server` stdio JSON-RPC
@@ -99,7 +101,7 @@ Hux forwards the policy rather than just changing the UI:
 - **Claude:** `--permission-mode` at startup and `set_permission_mode` over the
   live control channel (`default`, `acceptEdits`, `bypassPermissions`, `plan`), plus
   client-boundary handling on `can_use_tool`.
-- **ACP (`agy`, `gemini`, `opencode`, …):** forwards compatible `approval` config
+- **ACP (`agy`, `gemini`, `grok`, `opencode`, …):** forwards compatible `approval` config
   options, maps native permission/plan mode selectors (such as Antigravity's
   `default`/`accept-edits`/`auto`/`plan` and OpenCode's `build`/`plan`) via
   `session/set_config_option` or `session/set_mode`, and enforces the policy at the
@@ -118,7 +120,7 @@ a provider read-only if it offers neither a native restriction nor permission re
 ## Multiple signed-in accounts
 
 `providers` is a patch, not an inventory. OpenCode is just the example in
-`hux init`. Hux already defines **agy, claude, codex, gemini, opencode, pi**.
+`hux init`. Hux already defines **agy, claude, codex, gemini, grok, opencode, pi**.
 Run `hux providers` to see enabled names and binary availability (not login status).
 A new name needs both a driver and a command. Use one stable name per account:
 [examples/accounts.lua](examples/accounts.lua) is a standalone `~/.config/hux/init.lua`
@@ -232,7 +234,7 @@ hux herdr config-snippet
 
 ## Pi Extension & Resource Compatibility
 
-Hux automatically discovers your `~/.pi/agent/` resources (and `~/.agents/skills`) and bridges what can run safely across every wrapped CLI (`claude`, `codex`, `agy`, `gemini`, `opencode`, and `pi`):
+Hux automatically discovers your `~/.pi/agent/` resources (and `~/.agents/skills`) and bridges what can run safely across every wrapped CLI (`claude`, `codex`, `agy`, `gemini`, `grok`, `opencode`, and `pi`):
 
 1. **Declarative Pi Resources (Pure Rust, all harnesses)**:
    - **Agent Skills (`SKILL.md`)** — Advertised via `<available_skills>` (`--append-system-prompt` on Claude; initial context preamble on Codex & ACP) and invocable explicitly on any provider via `/skill:<name> [args]`.

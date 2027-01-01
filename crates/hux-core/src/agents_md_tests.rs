@@ -77,7 +77,8 @@ impl Fixture {
 fn absent_plan_is_read_only_shared_gemini_and_roundtrip() {
     let f = Fixture::new();
     let plan = f.manager.status(None, true).unwrap();
-    assert_eq!(plan.entries.len(), 5);
+    assert_eq!(plan.entries.len(), 6);
+    assert_eq!(f.path("grok"), f.home().join(".grok/AGENTS.md"));
     assert!(!f.manager.state.exists());
     assert!(!f.path("pi").exists());
     let gemini = f.status("gemini");
@@ -99,7 +100,7 @@ fn absent_plan_is_read_only_shared_gemini_and_roundtrip() {
             .count(),
         1
     );
-    assert_eq!(f.manager.unsync().unwrap().len(), 5);
+    assert_eq!(f.manager.unsync().unwrap().len(), 6);
     assert!(!f.path("pi").exists());
     assert!(f.manager.unsync().unwrap().is_empty());
     assert_eq!(

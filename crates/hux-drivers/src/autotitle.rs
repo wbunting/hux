@@ -573,6 +573,7 @@ fn is_generic_placeholder(s: &str) -> bool {
             | "codex"
             | "opencode"
             | "gemini"
+            | "grok"
     )
 }
 

@@ -1100,11 +1100,20 @@ impl ProviderDriver for AcpDriver {
             tracing::debug!(provider = %opts.provider_name, %err, "ACP initial model switch skipped");
         }
 
+        // ACP categories describe semantics, not wire IDs. Grok Build advertises
+        // category "thought_level" with id "reasoning_effort".
+        let effort_id = session
+            .catalog
+            .read()
+            .unwrap()
+            .thinking_id
+            .clone()
+            .unwrap_or_else(|| "thought_level".into());
         if let Some(level) = opts.effort.as_deref() {
             let updated = session
                 .rpc_call(
                     "session/set_config_option",
-                    json!({"sessionId":sid,"configId":"thought_level","value":level}),
+                    json!({"sessionId":sid,"configId":effort_id,"value":level}),
                 )
                 .await?;
             if !updated
@@ -1113,7 +1122,7 @@ impl ProviderDriver for AcpDriver {
                 .is_some_and(|options| {
                     options
                         .iter()
-                        .any(|o| o["id"] == "thought_level" && o["currentValue"] == level)
+                        .any(|o| o["id"] == effort_id && o["currentValue"] == level)
                 })
             {
                 return Err(CoreError::Protocol {
@@ -1129,7 +1138,7 @@ impl ProviderDriver for AcpDriver {
             if !catalog
                 .options
                 .iter()
-                .any(|o| o["id"] == "thought_level" && o["currentValue"] == level)
+                .any(|o| o["id"] == effort_id && o["currentValue"] == level)
                 || session
                     .pinned_model
                     .as_ref()

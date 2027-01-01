@@ -10,6 +10,7 @@ pub mod bridge;
 pub mod classify;
 pub mod discovery;
 pub mod frontmatter;
+mod mcp_config;
 pub mod mcp_proxy;
 pub mod prompts;
 pub mod skills;
@@ -150,6 +151,10 @@ impl PiCompatRegistry {
                 }
             }
         };
+
+        if config.mcp_tool_bridge && !opts.ephemeral {
+            mcp_config::attach(self.pi_agent_dir.as_deref(), config.trust_project_pi, opts);
+        }
 
         if !system_parts.is_empty() {
             let combined = system_parts.join("\n\n");

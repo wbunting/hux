@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use async_trait::async_trait;
 use hux_core::{
     ApprovalDecision, ApprovalMode, ApprovalOption, ApprovalOptionKind, ApprovalRequest, CoreError,
-    DriverCapabilities, DriverSession, ImageAttachment, McpServerSpec, ModelInfo, ProviderConfig,
+    DriverCapabilities, DriverSession, ImageAttachment, ModelInfo, ProviderConfig,
     ProviderDriver, Result, RuntimeEvent, SessionStartOptions, StopReason, ThinkingLevel,
     ToolCallStatus, UsageStats,
 };
@@ -118,17 +118,6 @@ impl ProviderDriver for CodexDriver {
         if args.is_empty() {
             args.push("app-server".to_owned());
         }
-        // Inject stdio MCP servers via Codex's `-c mcp_servers.<name>=...` config override.
-        let mut mcp_prefix_args = Vec::new();
-        for srv in &opts.mcp_servers {
-            mcp_prefix_args.push("-c".to_owned());
-            mcp_prefix_args.push(format_codex_mcp_override(srv));
-        }
-        if !mcp_prefix_args.is_empty() {
-            mcp_prefix_args.extend(args);
-            args = mcp_prefix_args;
-        }
-
         let spawned = spawn_line_process(
             &opts.provider_name,
             program,
@@ -326,6 +315,12 @@ impl ProviderDriver for CodexDriver {
             && let Some(obj) = start_params.as_object_mut()
         {
             obj.insert("model".to_owned(), Value::String(model.clone()));
+        }
+
+        // Keep MCP credentials out of the process command line. Resume clones
+        // these same overrides, including after an auto-provider handoff.
+        if !opts.mcp_servers.is_empty() || !opts.http_mcp_servers.is_empty() {
+            start_params["config"] = mcp_thread_config(&opts);
         }
 
         // 2. Resume or start thread
@@ -974,42 +969,19 @@ fn extract_codex_item_images(item: &Value) -> Vec<ImageAttachment> {
     images
 }
 
-fn format_codex_mcp_override(srv: &McpServerSpec) -> String {
-    let safe_name: String = srv
-        .name
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    let args_toml: Vec<String> = srv.args.iter().map(|a| toml_quote(a)).collect();
-    let env_toml: Vec<String> = srv
-        .env
-        .iter()
-        .map(|(k, v)| format!("{}={}", toml_quote(k), toml_quote(v)))
-        .collect();
-    let mut fields = vec![
-        format!("command={}", toml_quote(&srv.command)),
-        format!("args=[{}]", args_toml.join(",")),
-    ];
-    if !env_toml.is_empty() {
-        fields.push(format!("env={{{}}}", env_toml.join(",")));
+fn mcp_thread_config(opts: &SessionStartOptions) -> Value {
+    let mut servers = serde_json::Map::new();
+    for srv in &opts.mcp_servers {
+        servers.insert(srv.name.clone(), json!({
+            "command": srv.command, "args": srv.args, "env": srv.env
+        }));
     }
-    format!("mcp_servers.{safe_name}={{{}}}", fields.join(","))
-}
-
-fn toml_quote(s: &str) -> String {
-    let escaped = s
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace('\n', "\\n")
-        .replace('\r', "\\r")
-        .replace('\t', "\\t");
-    format!("\"{escaped}\"")
+    for srv in &opts.http_mcp_servers {
+        servers.insert(srv.name.clone(), json!({
+            "url": srv.url, "http_headers": srv.headers
+        }));
+    }
+    json!({"mcp_servers": servers})
 }
 
 fn extract_codex_thread_model_info(thread_result: &Value) -> (Option<String>, Option<String>) {

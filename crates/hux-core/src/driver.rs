@@ -24,6 +24,14 @@ pub struct McpServerSpec {
     pub env: BTreeMap<String, String>,
 }
 
+/// Streamable HTTP MCP connection supplied to a non-Pi harness.
+#[derive(Debug, Clone)]
+pub struct HttpMcpServer {
+    pub name: String,
+    pub url: String,
+    pub headers: BTreeMap<String, String>,
+}
+
 /// Model descriptor exposed by a provider.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ModelInfo {
@@ -62,6 +70,7 @@ pub struct SessionStartOptions {
     /// Additional stdio MCP servers (e.g. `hux mcp-bridge` for bridged Pi extension tools)
     /// injected into the underlying harness when supported.
     pub mcp_servers: Vec<McpServerSpec>,
+    pub http_mcp_servers: Vec<HttpMcpServer>,
     /// Extra skill paths configured solely in `hux` (forwarded to `pi --skill`).
     pub extra_pi_skills: Vec<PathBuf>,
     /// Extra prompt template paths configured solely in `hux` (forwarded to `pi --prompt-template`).
@@ -100,6 +109,7 @@ impl SessionStartOptions {
             effort: None,
             system_context: None,
             mcp_servers: Vec::new(),
+            http_mcp_servers: Vec::new(),
             extra_pi_skills: Vec::new(),
             extra_pi_prompts: Vec::new(),
             extra_pi_extensions: Vec::new(),

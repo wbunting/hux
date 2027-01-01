@@ -1024,7 +1024,15 @@ impl ProviderDriver for AcpDriver {
             .store(supports_images, Ordering::Release);
 
         let cwd_str = opts.cwd.to_string_lossy().into_owned();
-        let mcp_servers_json = format_acp_mcp_servers(&opts.mcp_servers);
+        let mut mcp_servers_json = format_acp_mcp_servers(&opts.mcp_servers);
+        if init_result.pointer("/agentCapabilities/mcpCapabilities/http").and_then(Value::as_bool) == Some(true) {
+            for server in &opts.http_mcp_servers {
+                let headers: Vec<_> = server.headers.iter().map(|(name, value)| json!({"name":name,"value":value})).collect();
+                mcp_servers_json.push(json!({"type":"http","name":server.name,"url":server.url,"headers":headers}));
+            }
+        } else if !opts.http_mcp_servers.is_empty() {
+            tracing::warn!(provider = %opts.provider_name, "ACP agent does not advertise HTTP MCP support");
+        }
 
         // 2. Resume via `session/load` if requested & supported, else `session/new`
         let session_result = if let Some(ref resume_id) = opts.resume_native_id

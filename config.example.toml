@@ -56,7 +56,7 @@ skills = true                # inject Agent Skills catalog + /skill:<name> acros
 prompts = true               # expand Pi Markdown /prompt templates across all providers
 themes = true                # load Pi JSON themes in hux-tui
 ts_bridge = "portable"       # off | portable | allowlist (for non-Pi providers)
-mcp_tool_bridge = true       # expose pi.registerTool() over local MCP on non-Pi providers
+mcp_tool_bridge = true       # forward mcp.json servers and expose pi.registerTool() on non-Pi providers
 disabled_extensions = ["herdr-agent-state"]
 
 [providers.agy]

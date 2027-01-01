@@ -7,7 +7,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use hux_core::{
     ApprovalDecision, ApprovalMode, ApprovalOption, ApprovalOptionKind, ApprovalRequest, CoreError,
-    DriverCapabilities, DriverSession, ImageAttachment, McpServerSpec, ModelInfo, ProviderConfig,
+    DriverCapabilities, DriverSession, ImageAttachment, ModelInfo, ProviderConfig,
     ProviderDriver, RateLimitInfo, Result, RuntimeEvent, SessionStartOptions, StopReason,
     ThinkingLevel, ToolCallStatus, UsageStats,
 };
@@ -151,10 +151,10 @@ impl ProviderDriver for ClaudeDriver {
             args.push("--append-system-prompt".to_owned());
             args.push(sys_ctx.clone());
         }
-        let mcp_config_path = if opts.mcp_servers.is_empty() {
+        let mcp_config_path = if opts.mcp_servers.is_empty() && opts.http_mcp_servers.is_empty() {
             None
         } else {
-            let path = write_claude_mcp_config(&opts.mcp_servers)?;
+            let path = write_claude_mcp_config(&opts)?;
             args.push("--mcp-config".to_owned());
             args.push(path.to_string_lossy().into_owned());
             Some(path)
@@ -1008,9 +1008,13 @@ fn ensure_flag_val(args: &mut Vec<String>, flag: &str, val: &str) {
     }
 }
 
-fn write_claude_mcp_config(servers: &[McpServerSpec]) -> Result<PathBuf> {
+fn write_claude_mcp_config(opts: &SessionStartOptions) -> Result<PathBuf> {
+    use std::io::Write;
     let mut map = serde_json::Map::new();
-    for srv in servers {
+    for srv in &opts.http_mcp_servers {
+        map.insert(srv.name.clone(), json!({"type":"http","url":srv.url,"headers":srv.headers}));
+    }
+    for srv in &opts.mcp_servers {
         map.insert(
             srv.name.clone(),
             json!({
@@ -1025,7 +1029,11 @@ fn write_claude_mcp_config(servers: &[McpServerSpec]) -> Result<PathBuf> {
         uuid::Uuid::new_v4().simple()
     ));
     let payload = json!({ "mcpServers": map });
-    std::fs::write(&path, payload.to_string())?;
+    let mut file = std::fs::OpenOptions::new();
+    file.create_new(true).write(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut file, 0o600);
+    file.open(&path)?.write_all(payload.to_string().as_bytes())?;
     Ok(path)
 }
 
